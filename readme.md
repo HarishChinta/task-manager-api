@@ -87,8 +87,10 @@ uvicorn app.main:app --reload
 
 Once the server is running, access the API and interactive documentation in your browser:
 * **API Base URL:** `http://127.0.0.1:8000`
-* **Swagger UI Docs:** `http://127.0.0`
-* **ReDoc Docs:** `http://127.0.0`
+* **Swagger UI Docs:** `http://127.0.0.1:8000/docs`
+* **ReDoc Docs:** `http://127.0.0.1:8000/redoc`
+
+> **Note:** Task data is currently stored in memory (`app/models.py`) and will reset whenever the server restarts.
 
 ---
 

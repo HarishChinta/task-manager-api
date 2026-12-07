@@ -103,3 +103,53 @@ def test_delete_task(client):
 
     assert response.status_code == 200
     assert len(models.tasks) == 1
+
+
+
+
+def test_filter_completed_tasks(client):
+    response = client.get("/tasks?completed=true")
+    assert response.status_code == 200
+    assert len(response.json()) == 1
+    assert response.json()[0]["completed"] is True
+
+
+def test_filter_incomplete_tasks(client):
+    response = client.get("/tasks?completed=false")
+    assert response.status_code == 200
+    assert len(response.json()) == 1
+    assert response.json()[0]["completed"] is False
+
+
+def test_update_task_not_found(client):
+    response = client.put(
+        "/tasks/999",
+        json={
+            "title": "Updated Title",
+            "description": "Updated Description",
+            "completed": True
+        }
+    )
+    assert response.status_code == 404
+
+
+def test_complete_task_not_found(client):
+    response = client.patch("/tasks/999/complete")
+    assert response.status_code == 404
+
+
+def test_delete_task_not_found(client):
+    response = client.delete("/tasks/999")
+    assert response.status_code == 404
+
+
+def test_create_task_whitespace_title(client):
+    response = client.post(
+        "/tasks",
+        json={
+            "title": "   ",
+            "description": "Whitespace only"
+        }
+    )
+    assert response.status_code == 422
+
