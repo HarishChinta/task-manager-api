@@ -1,6 +1,13 @@
+# Python cache and virtual environment
 .venv/
 __pycache__/
 .pytest_cache/
 *.py[cod]
 *.pyc
+
+# Environment secrets
 .env
+
+
+# Local learning notes and old code
+notes/

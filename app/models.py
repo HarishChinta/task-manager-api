@@ -1,17 +1,12 @@
+from sqlalchemy import String
+from sqlalchemy.orm import Mapped, mapped_column
+from app.database import Base
 
-tasks = [
-    {
-        "id": 1,
-        "title": "Learn Python",
-        "description": "Revise Python fundamentals",
-        "completed": True
-    },
-    {
-        "id": 2,
-        "title": "Learn FastAPI",
-        "description": "Build my first API",
-        "completed": False
-    }
-]
+class Task(Base):
+    __tablename__ = "tasks"
 
-next_task_id = 3
+    id: Mapped[int] = mapped_column(primary_key=True, index=True)
+    title: Mapped[str] = mapped_column(String(100), nullable=False)
+    description: Mapped[str] = mapped_column(String(500), default="", nullable=False)
+    completed: Mapped[bool] = mapped_column(default=False, nullable=False)
+

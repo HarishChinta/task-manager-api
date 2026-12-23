@@ -1,4 +1,4 @@
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 
 class TaskCreate(BaseModel):
@@ -33,3 +33,5 @@ class TaskResponse(BaseModel):
     title: str
     description: str
     completed: bool
+
+    model_config = ConfigDict(from_attributes=True)
