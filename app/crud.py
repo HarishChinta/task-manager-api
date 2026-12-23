@@ -20,10 +20,14 @@ def get_task(db: Session, task_id: int) -> Task | None:
 def create_task(db: Session, task: TaskCreate) -> Task:
     # Create a SQLAlchemy Task object (completed defaults to False in models.py)
     db_task = Task(title=task.title, description=task.description)
-    db.add(db_task)
-    db.commit()          # Saves the INSERT to PostgreSQL
-    db.refresh(db_task)  # Reloads the object to get the auto-generated 'id'
-    return db_task
+    try:
+        db.add(db_task)
+        db.commit()          # Saves the INSERT to PostgreSQL
+        db.refresh(db_task)  # Reloads the object to get the auto-generated 'id'
+        return db_task
+    except Exception:
+        db.rollback()        # Undoes the failed transaction cleanly
+        raise
 
 
 def update_task(db: Session, task_id: int, updated_task: TaskUpdate) -> Task | None:
@@ -35,9 +39,13 @@ def update_task(db: Session, task_id: int, updated_task: TaskUpdate) -> Task | N
     db_task.description = updated_task.description
     db_task.completed = updated_task.completed
 
-    db.commit()
-    db.refresh(db_task)
-    return db_task
+    try:
+        db.commit()
+        db.refresh(db_task)
+        return db_task
+    except Exception:
+        db.rollback()
+        raise
 
 
 def complete_task(db: Session, task_id: int) -> Task | None:
@@ -46,9 +54,14 @@ def complete_task(db: Session, task_id: int) -> Task | None:
         return None
 
     db_task.completed = True
-    db.commit()
-    db.refresh(db_task)
-    return db_task
+
+    try:
+        db.commit()
+        db.refresh(db_task)
+        return db_task
+    except Exception:
+        db.rollback()
+        raise
 
 
 def delete_task(db: Session, task_id: int) -> Task | None:
@@ -56,7 +69,10 @@ def delete_task(db: Session, task_id: int) -> Task | None:
     if not db_task:
         return None
 
-    db.delete(db_task)
-    db.commit()
-    return db_task  # Returned so main.py can include it in the delete response
-
+    try:
+        db.delete(db_task)
+        db.commit()
+        return db_task  # Returned so main.py can include it in the delete response
+    except Exception:
+        db.rollback()
+        raise
