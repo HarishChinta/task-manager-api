@@ -19,7 +19,7 @@ def get_task(db: Session, task_id: int) -> Task | None:
 
 def create_task(db: Session, task: TaskCreate) -> Task:
     # Create a SQLAlchemy Task object (completed defaults to False in models.py)
-    db_task = Task(title=task.title, description=task.description)
+    db_task = Task(title=task.title, description=task.description, priority=task.priority)
     try:
         db.add(db_task)
         db.commit()          # Saves the INSERT to PostgreSQL
@@ -37,6 +37,7 @@ def update_task(db: Session, task_id: int, updated_task: TaskUpdate) -> Task | N
 
     db_task.title = updated_task.title
     db_task.description = updated_task.description
+    db_task.priority = updated_task.priority
     db_task.completed = updated_task.completed
 
     try:

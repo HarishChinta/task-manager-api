@@ -8,7 +8,7 @@ from app.database import engine, Base, get_db  # NEW: Import engine & Base for t
 from app.schemas import TaskCreate, TaskUpdate, TaskResponse
 
 # NEW: Automatically creates the 'tasks' table in PostgreSQL if it doesn't exist yet
-Base.metadata.create_all(bind=engine)
+# Base.metadata.create_all(bind=engine)  <-- Replaced by Alembic migrations!
 
 app = FastAPI(
     title="Task Manager API",

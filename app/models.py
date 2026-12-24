@@ -9,4 +9,6 @@ class Task(Base):
     title: Mapped[str] = mapped_column(String(100), nullable=False)
     description: Mapped[str] = mapped_column(String(500), default="", nullable=False)
     completed: Mapped[bool] = mapped_column(default=False, nullable=False)
-
+    priority: Mapped[str] = mapped_column(
+        String(20), default="medium", server_default="medium", nullable=False
+    )
