@@ -1,20 +1,21 @@
 # Task Manager REST API
 
-A RESTful backend service built with **FastAPI**, **SQLAlchemy 2.0**, **PostgreSQL**, **Alembic**, and **Pydantic** for creating, managing, filtering, and persisting tasks. Designed with clean separation of concerns, strict schema validation, version-controlled database migrations, transaction-safe CRUD operations, semantic HTTP status codes, and automated integration testing via **Pytest**.
+A RESTful backend service built with **FastAPI**, **SQLAlchemy 2.0**, **PostgreSQL**, **Alembic**, and **Pydantic** for creating, managing, filtering, and persisting user-owned tasks. Designed with clean separation of concerns, relational database modeling, strict schema validation, version-controlled database migrations, transaction-safe CRUD operations, semantic HTTP status codes, and automated integration testing via **Pytest**.
 
 ---
 
 ## Features
 
-* **Persistent PostgreSQL Storage:** Stores and retrieves task data reliably using **SQLAlchemy 2.0 ORM** and the modern `psycopg` (v3) PostgreSQL driver, with explicit transaction rollback protection.
+* **Persistent PostgreSQL Storage:** Stores and retrieves user and task data reliably using **SQLAlchemy 2.0 ORM** and the modern `psycopg` (v3) PostgreSQL driver, with explicit transaction rollback protection.
+* **Relational Data Modeling (One-to-Many):** Connects `User` and `Task` tables via foreign keys (`tasks.user_id -> users.id`), bidirectional ORM relationships (`relationship()` / `back_populates`), cascade deletes, and SQL JOINs (`joinedload`) for retrieving tasks alongside their owners.
 * **Version-Controlled Schema Migrations:** Uses **Alembic** to track, apply, and roll back database schema changes safely without dropping existing data.
-* **Full CRUD Task Management:** Create, retrieve, update, and delete tasks via clean, resource-oriented REST endpoints.
-* **Status & Priority Support:** Filter task lists dynamically using optional boolean query parameters (`?completed=true` / `?completed=false`) and assign validated priority levels (`low`, `medium`, `high`).
+* **User & Task CRUD Management:** Create users, assign tasks to specific owners, retrieve isolated per-user task lists, and update or delete tasks via clean REST endpoints.
+* **User & Status Filtering:** Filter task lists dynamically using optional query parameters (`?user_id=1`, `?completed=true` / `?completed=false`) and assign validated priority levels (`low`, `medium`, `high`).
 * **Dedicated State Transitions:** Includes a dedicated `PATCH` endpoint (`/tasks/{task_id}/complete`) for marking tasks complete without requiring a full payload overwrite.
-* **Strict Request & Response Validation:** Enforces field constraints (`min_length`, `max_length`, data types, priority literals, and whitespace checks) via separate Pydantic v2 schemas (`TaskCreate`, `TaskUpdate`, `TaskResponse`), automatically rejecting invalid payloads with `422 Unprocessable Entity`.
-* **Consistent Error Handling & Health Checks:** Includes a `/health/db` endpoint to verify live PostgreSQL connectivity and returns structured `404 Not Found` JSON responses for non-existent task IDs.
+* **Strict Request & Response Validation:** Enforces field constraints (`min_length`, `max_length`, data types, priority literals, and whitespace checks) via separate Pydantic v2 schemas (`UserCreate`, `UserResponse`, `TaskCreate`, `TaskUpdate`, `TaskResponse`, `TaskWithUserResponse`), rejecting invalid payloads with `422 Unprocessable Entity`.
+* **Consistent Error Handling & Health Checks:** Includes a `/health/db` endpoint to verify live PostgreSQL connectivity, handles duplicate users cleanly (`400 Bad Request`), and returns structured `404 Not Found` JSON responses for non-existent user or task IDs.
 * **Interactive API Documentation:** Automatically generates live Swagger UI and ReDoc playgrounds for testing endpoints directly in the browser.
-* **Isolated Automated Testing:** Ships with a `pytest` suite using FastAPI's `TestClient` and dependency overrides (`app.dependency_overrides[get_db]`) so tests run in isolation without touching your PostgreSQL database.
+* **Isolated Automated Testing:** Ships with a `pytest` suite using FastAPI's `TestClient`, dependency overrides (`app.dependency_overrides[get_db]`), and SQLite `PRAGMA foreign_keys=ON` enforcement to verify data isolation and foreign-key constraints in isolation.
 
 ---
 
@@ -36,18 +37,18 @@ A RESTful backend service built with **FastAPI**, **SQLAlchemy 2.0**, **PostgreS
 task-manager-api/
 ├── app/
 │   ├── __init__.py
-│   ├── main.py          # FastAPI application, routes, and session dependency injection
+│   ├── main.py          # FastAPI application, user/task routes, and session injection
 │   ├── database.py      # SQLAlchemy engine, SessionLocal factory, Base, and get_db()
-│   ├── models.py        # SQLAlchemy ORM Task model mapped to PostgreSQL
-│   ├── schemas.py       # Pydantic v2 request/response validation schemas
-│   └── crud.py          # SQLAlchemy 2.0 CRUD queries with transaction rollback handling
+│   ├── models.py        # SQLAlchemy ORM User and Task models with foreign-key relationship
+│   ├── schemas.py       # Pydantic v2 request/response and joined validation schemas
+│   └── crud.py          # SQLAlchemy 2.0 user/task CRUD queries and joinedload queries
 ├── migrations/
 │   ├── versions/        # Versioned Alembic migration scripts
 │   ├── env.py           # Alembic environment configuration linked to app metadata
 │   └── script.py.mako   # Template for generating new migration revisions
 ├── tests/
 │   ├── __init__.py
-│   └── test_tasks.py    # Isolated pytest integration test suite
+│   └── test_tasks.py    # Isolated pytest suite for CRUD, relationships, and data isolation
 ├── alembic.ini          # Alembic CLI configuration
 ├── .env                 # Local PostgreSQL environment variables (ignored by Git)
 ├── .gitignore           # Git ignore rules (.env, .venv, __pycache__, etc.)
@@ -59,13 +60,22 @@ task-manager-api/
 
 ## API Endpoints
 
+### System & Users
+
 | Method | Endpoint | Description | Request Body / Query Parameters | Success Code |
 | :--- | :--- | :--- | :--- | :--- |
 | `GET` | `/` | Welcome message | None | `200 OK` |
 | `GET` | `/health/db` | Verify live PostgreSQL database connection | None | `200 OK` |
-| `GET` | `/tasks` | Retrieve all tasks | Optional query: `?completed=true` or `?completed=false` | `200 OK` |
-| `GET` | `/tasks/{task_id}` | Retrieve a single task by ID | Path param: `task_id` (`int`) | `200 OK` |
-| `POST` | `/tasks` | Create a new task | JSON: `{"title": "string", "description": "string", "priority": "medium"}` | `201 Created` |
+| `POST` | `/users` | Create a new user | JSON: `{"username": "string", "email": "user@example.com"}` | `201 Created` |
+| `GET` | `/users/{user_id}/tasks` | Retrieve all tasks belonging to a specific user | Path: `user_id` (`int`), Optional query: `?completed=true/false` | `200 OK` |
+
+### Tasks
+
+| Method | Endpoint | Description | Request Body / Query Parameters | Success Code |
+| :--- | :--- | :--- | :--- | :--- |
+| `GET` | `/tasks` | Retrieve all tasks | Optional query: `?user_id=1`, `?completed=true/false` | `200 OK` |
+| `GET` | `/tasks/{task_id}` | Retrieve a single task with its owner (`JOIN`) | Path param: `task_id` (`int`) | `200 OK` |
+| `POST` | `/tasks` | Create a new task for a user | Query: `?user_id=1`, JSON: `{"title": "string", "description": "string", "priority": "medium"}` | `201 Created` |
 | `PUT` | `/tasks/{task_id}` | Fully update an existing task | JSON: `{"title": "string", "description": "string", "completed": bool, "priority": "high"}` | `200 OK` |
 | `PATCH` | `/tasks/{task_id}/complete` | Mark a task as completed | Path param: `task_id` (`int`) | `200 OK` |
 | `DELETE` | `/tasks/{task_id}` | Delete a task by ID | Path param: `task_id` (`int`) | `200 OK` |
@@ -166,5 +176,6 @@ pytest -v
 
 * [x] Replace in-memory storage with **PostgreSQL** using **SQLAlchemy 2.0**.
 * [x] Add **Alembic** for version-controlled database schema migrations.
-* [ ] Implement **JWT Authentication** and user-task relationships.
+* [x] Add **User** model and one-to-many user-task relationships with foreign keys and SQL JOINs.
+* [ ] Implement **JWT Authentication**, password hashing, and OAuth2 user authorization.
 * [ ] Containerize the application using **Docker** and **Docker Compose**.

@@ -1,6 +1,19 @@
-from sqlalchemy import String
-from sqlalchemy.orm import Mapped, mapped_column
+from sqlalchemy import ForeignKey, String
+from sqlalchemy.orm import Mapped, mapped_column, relationship
 from app.database import Base
+
+class User(Base):
+    __tablename__ = "users"
+
+    id: Mapped[int] = mapped_column(primary_key=True, index=True)
+    username: Mapped[str] = mapped_column(String(50), unique=True, nullable=False)
+    email: Mapped[str] = mapped_column(String(255), unique=True, nullable=False)
+
+    # One User -> Many Tasks
+    tasks: Mapped[list["Task"]] = relationship(
+        back_populates="user",
+        cascade="all, delete-orphan"
+    )
 
 class Task(Base):
     __tablename__ = "tasks"
@@ -12,3 +25,9 @@ class Task(Base):
     priority: Mapped[str] = mapped_column(
         String(20), default="medium", server_default="medium", nullable=False
     )
+
+    # Foreign Key referencing users.id
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), nullable=False)
+
+    # Many Tasks -> One User
+    user: Mapped["User"] = relationship(back_populates="tasks")

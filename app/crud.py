@@ -1,15 +1,45 @@
 from typing import Optional
 from sqlalchemy import select
-from sqlalchemy.orm import Session
-from app.models import Task
-from app.schemas import TaskCreate, TaskUpdate
+from sqlalchemy.orm import Session, joinedload
+from app.models import Task, User
+from app.schemas import TaskCreate, TaskUpdate, UserCreate
 
 
-def get_tasks(db: Session, completed: Optional[bool] = None) -> list[Task]:
+# --- USER CRUD OPERATIONS ---
+
+def create_user(db: Session, user: UserCreate) -> User:
+    db_user = User(username=user.username, email=user.email)
+    try:
+        db.add(db_user)
+        db.commit()
+        db.refresh(db_user)
+        return db_user
+    except Exception:
+        db.rollback()
+        raise
+
+
+def get_user(db: Session, user_id: int) -> User | None:
+    return db.scalar(select(User).where(User.id == user_id))
+
+
+# --- TASK CRUD OPERATIONS ---
+
+def get_tasks(
+    db: Session,
+    user_id: Optional[int] = None,
+    completed: Optional[bool] = None,
+) -> list[Task]:
     stmt = select(Task)
+
+    # Filter by user if user_id is provided (ensures User A only sees User A's tasks)
+    if user_id is not None:
+        stmt = stmt.where(Task.user_id == user_id)
+
     # Apply WHERE completed = True/False only if the query parameter was passed
     if completed is not None:
         stmt = stmt.where(Task.completed == completed)
+
     return list(db.scalars(stmt).all())
 
 
@@ -17,9 +47,29 @@ def get_task(db: Session, task_id: int) -> Task | None:
     return db.scalar(select(Task).where(Task.id == task_id))
 
 
-def create_task(db: Session, task: TaskCreate) -> Task:
-    # Create a SQLAlchemy Task object (completed defaults to False in models.py)
-    db_task = Task(title=task.title, description=task.description, priority=task.priority)
+def get_task_with_user(db: Session, task_id: int) -> Task | None:
+    # Performs an SQL JOIN under the hood to load the Task and its owner together
+    stmt = (
+        select(Task)
+        .options(joinedload(Task.user))
+        .where(Task.id == task_id)
+    )
+    return db.scalar(stmt)
+
+
+def create_task(db: Session, task: TaskCreate, user_id: int) -> Task:
+    # 5. Prevent assigning a task to a nonexistent user
+    user = get_user(db, user_id)
+    if not user:
+        raise ValueError(f"User with id {user_id} does not exist")
+
+    # 2. Create a task belonging to that user
+    db_task = Task(
+        title=task.title,
+        description=task.description,
+        priority=task.priority,
+        user_id=user_id,
+    )
     try:
         db.add(db_task)
         db.commit()          # Saves the INSERT to PostgreSQL

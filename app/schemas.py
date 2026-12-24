@@ -1,8 +1,29 @@
 from typing import Literal
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator
 
 PriorityLevel = Literal["low", "medium", "high"]
 
+# --- USER SCHEMAS ---
+class UserCreate(BaseModel):
+    username: str = Field(min_length=3, max_length=50)
+    email: str = Field(min_length=5, max_length=255)
+
+    @field_validator("username")
+    @classmethod
+    def validate_username(cls, value: str) -> str:
+        value = value.strip()
+        if not value:
+            raise ValueError("Username cannot contain only whitespace")
+        return value
+
+class UserResponse(BaseModel):
+    id: int
+    username: str
+    email: str
+
+    model_config = ConfigDict(from_attributes=True)
+
+# --- TASK SCHEMAS ---
 class TaskCreate(BaseModel):
     title: str = Field(min_length=1, max_length=100)
     description: str = Field(default="", max_length=500)
@@ -36,5 +57,10 @@ class TaskResponse(BaseModel):
     description: str
     completed: bool
     priority: str
+    user_id: int  # Shows which user owns this task
 
     model_config = ConfigDict(from_attributes=True)
+
+class TaskWithUserResponse(TaskResponse):
+    # Embeds the full User object loaded via SQL JOIN
+    user: UserResponse

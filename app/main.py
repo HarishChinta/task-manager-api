@@ -1,14 +1,19 @@
+from typing import Optional
 from fastapi import FastAPI, HTTPException, status, Depends
 from sqlalchemy import text
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
-from typing import Optional
 
-from app import crud, models  # NEW: Import database helper functions instead of in-memory list
-from app.database import engine, Base, get_db  # NEW: Import engine & Base for table creation
-from app.schemas import TaskCreate, TaskUpdate, TaskResponse
-
-# NEW: Automatically creates the 'tasks' table in PostgreSQL if it doesn't exist yet
-# Base.metadata.create_all(bind=engine)  <-- Replaced by Alembic migrations!
+from app import crud
+from app.database import get_db
+from app.schemas import (
+    TaskCreate,
+    TaskUpdate,
+    TaskResponse,
+    TaskWithUserResponse,
+    UserCreate,
+    UserResponse,
+)
 
 app = FastAPI(
     title="Task Manager API",
@@ -22,7 +27,6 @@ def home():
     return {"message": "Welcome to Task Manager API"}
 
 
-# Database connection health check (Unchanged)
 @app.get("/health/db")
 def test_db_connection(db: Session = Depends(get_db)):
     try:
@@ -35,24 +39,63 @@ def test_db_connection(db: Session = Depends(get_db)):
         )
 
 
-# 1. Get all tasks (with optional ?completed=true/false filter)
+# --- USER ENDPOINTS ---
+
+# Create a user
+@app.post(
+    "/users",
+    response_model=UserResponse,
+    status_code=status.HTTP_201_CREATED
+)
+def create_user(
+    user: UserCreate,
+    db: Session = Depends(get_db)
+):
+    try:
+        return crud.create_user(db=db, user=user)
+    except IntegrityError:
+        # Handles duplicate username or email cleanly instead of a 500 error
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Username or email already exists"
+        )
+
+
+# Get all tasks belonging to a specific user
+@app.get("/users/{user_id}/tasks", response_model=list[TaskResponse])
+def get_user_tasks(
+    user_id: int,
+    completed: Optional[bool] = None,
+    db: Session = Depends(get_db)
+):
+    user = crud.get_user(db=db, user_id=user_id)
+    if not user:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="User not found"
+        )
+    return crud.get_tasks(db=db, user_id=user_id, completed=completed)
+
+
+# --- TASK ENDPOINTS ---
+
+# 1. Get all tasks (with optional ?user_id=1 and ?completed=true/false filters)
 @app.get("/tasks", response_model=list[TaskResponse])
 def get_tasks(
+    user_id: Optional[int] = None,
     completed: Optional[bool] = None,
-    db: Session = Depends(get_db)  # CHANGED: Inject a PostgreSQL session for this request
+    db: Session = Depends(get_db)
 ):
-    # CHANGED: Replaced Python list comprehension with a SQL SELECT query in crud.py
-    return crud.get_tasks(db=db, completed=completed)
+    return crud.get_tasks(db=db, user_id=user_id, completed=completed)
 
 
-# 2. Get a task by ID
-@app.get("/tasks/{task_id}", response_model=TaskResponse)
+# 2. Get a task by ID along with its owner (SQL JOIN via joinedload)
+@app.get("/tasks/{task_id}", response_model=TaskWithUserResponse)
 def get_task(
     task_id: int,
-    db: Session = Depends(get_db)  # CHANGED: Inject DB session
+    db: Session = Depends(get_db)
 ):
-    # CHANGED: Query PostgreSQL by primary key instead of looping through models.tasks
-    task = crud.get_task(db=db, task_id=task_id)
+    task = crud.get_task_with_user(db=db, task_id=task_id)
     if not task:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
@@ -61,7 +104,7 @@ def get_task(
     return task
 
 
-# 3. Create a task
+# 3. Create a task for a specific user (e.g., POST /tasks?user_id=1)
 @app.post(
     "/tasks",
     response_model=TaskResponse,
@@ -69,10 +112,16 @@ def get_task(
 )
 def create_task(
     task: TaskCreate,
-    db: Session = Depends(get_db)  # CHANGED: Inject DB session
+    user_id: int,
+    db: Session = Depends(get_db)
 ):
-    # CHANGED: PostgreSQL now auto-generates 'id' (no more models.next_task_id!)
-    return crud.create_task(db=db, task=task)
+    try:
+        return crud.create_task(db=db, task=task, user_id=user_id)
+    except ValueError as e:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=str(e)
+        )
 
 
 # 4. Update a task
@@ -80,9 +129,8 @@ def create_task(
 def update_task(
     task_id: int,
     updated_task: TaskUpdate,
-    db: Session = Depends(get_db)  # CHANGED: Inject DB session
+    db: Session = Depends(get_db)
 ):
-    # CHANGED: Updates the row in PostgreSQL and commits the transaction
     task = crud.update_task(db=db, task_id=task_id, updated_task=updated_task)
     if not task:
         raise HTTPException(
@@ -96,9 +144,8 @@ def update_task(
 @app.patch("/tasks/{task_id}/complete", response_model=TaskResponse)
 def complete_task(
     task_id: int,
-    db: Session = Depends(get_db)  # CHANGED: Inject DB session
+    db: Session = Depends(get_db)
 ):
-    # CHANGED: Sets completed=True directly in PostgreSQL
     task = crud.complete_task(db=db, task_id=task_id)
     if not task:
         raise HTTPException(
@@ -112,9 +159,8 @@ def complete_task(
 @app.delete("/tasks/{task_id}")
 def delete_task(
     task_id: int,
-    db: Session = Depends(get_db)  # CHANGED: Inject DB session
+    db: Session = Depends(get_db)
 ):
-    # CHANGED: Deletes the row from PostgreSQL
     deleted_task = crud.delete_task(db=db, task_id=task_id)
     if not deleted_task:
         raise HTTPException(
@@ -122,7 +168,6 @@ def delete_task(
             detail="Task not found"
         )
 
-    # Convert the deleted SQLAlchemy object to a Pydantic schema before returning
     return {
         "message": "Task deleted successfully",
         "task": TaskResponse.model_validate(deleted_task)
