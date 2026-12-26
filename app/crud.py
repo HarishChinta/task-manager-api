@@ -7,8 +7,19 @@ from app.schemas import TaskCreate, TaskUpdate, UserCreate
 
 # --- USER CRUD OPERATIONS ---
 
-def create_user(db: Session, user: UserCreate) -> User:
-    db_user = User(username=user.username, email=user.email)
+
+def get_user_by_username(db: Session, username: str) -> User | None:
+    return db.scalar(select(User).where(User.username == username))
+
+def get_user_by_email(db: Session, email: str) -> User | None:
+    return db.scalar(select(User).where(User.email == email))
+
+def create_user(db: Session, user: UserCreate, hashed_password: str) -> User:
+    db_user = User(
+        username=user.username,
+        email=user.email,
+        hashed_password=hashed_password,
+    )
     try:
         db.add(db_user)
         db.commit()
@@ -43,18 +54,21 @@ def get_tasks(
     return list(db.scalars(stmt).all())
 
 
-def get_task(db: Session, task_id: int) -> Task | None:
-    return db.scalar(select(Task).where(Task.id == task_id))
+def get_task(db: Session, task_id: int, user_id: int) -> Task | None:
+    return db.scalar(
+        select(Task).where(Task.id == task_id, Task.user_id == user_id)
+    )
 
 
-def get_task_with_user(db: Session, task_id: int) -> Task | None:
-    # Performs an SQL JOIN under the hood to load the Task and its owner together
+
+def get_task_with_user(db: Session, task_id: int, user_id: int) -> Task | None:
     stmt = (
         select(Task)
         .options(joinedload(Task.user))
-        .where(Task.id == task_id)
+        .where(Task.id == task_id, Task.user_id == user_id)
     )
     return db.scalar(stmt)
+
 
 
 def create_task(db: Session, task: TaskCreate, user_id: int) -> Task:
@@ -80,8 +94,10 @@ def create_task(db: Session, task: TaskCreate, user_id: int) -> Task:
         raise
 
 
-def update_task(db: Session, task_id: int, updated_task: TaskUpdate) -> Task | None:
-    db_task = get_task(db, task_id)
+def update_task(
+    db: Session, task_id: int, user_id: int, updated_task: TaskUpdate
+) -> Task | None:
+    db_task = get_task(db, task_id=task_id, user_id=user_id)
     if not db_task:
         return None
 
@@ -99,8 +115,8 @@ def update_task(db: Session, task_id: int, updated_task: TaskUpdate) -> Task | N
         raise
 
 
-def complete_task(db: Session, task_id: int) -> Task | None:
-    db_task = get_task(db, task_id)
+def complete_task(db: Session, task_id: int, user_id: int) -> Task | None:
+    db_task = get_task(db, task_id=task_id, user_id=user_id)
     if not db_task:
         return None
 
@@ -115,15 +131,15 @@ def complete_task(db: Session, task_id: int) -> Task | None:
         raise
 
 
-def delete_task(db: Session, task_id: int) -> Task | None:
-    db_task = get_task(db, task_id)
+def delete_task(db: Session, task_id: int, user_id: int) -> Task | None:
+    db_task = get_task(db, task_id=task_id, user_id=user_id)
     if not db_task:
         return None
 
     try:
         db.delete(db_task)
         db.commit()
-        return db_task  # Returned so main.py can include it in the delete response
+        return db_task
     except Exception:
         db.rollback()
         raise
