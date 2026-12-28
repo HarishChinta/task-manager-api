@@ -5,9 +5,17 @@ __pycache__/
 *.py[cod]
 *.pyc
 
+# Test coverage reports
+.coverage
+htmlcov/
+
 # Environment secrets
 .env
 
+# Editor & OS files
+.vscode/
+.DS_Store
+Thumbs.db
 
 # Local learning notes and old code
 notes/

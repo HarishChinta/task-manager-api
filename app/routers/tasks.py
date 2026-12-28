@@ -1,5 +1,5 @@
-from typing import Annotated, Optional
-from fastapi import APIRouter, Depends, HTTPException, status
+from typing import Annotated, Literal, Optional
+from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy.orm import Session
 
 from app import crud, models, schemas
@@ -14,8 +14,22 @@ def list_tasks(
     current_user: Annotated[models.User, Depends(get_current_user)],
     db: Annotated[Session, Depends(get_db)],
     completed: Optional[bool] = None,
+    priority: Optional[schemas.PriorityLevel] = None,
+    sort_by: Literal["created_at", "priority", "title"] = "created_at",
+    order: Literal["asc", "desc"] = "desc",
+    skip: int = Query(default=0, ge=0),
+    limit: int = Query(default=10, ge=1, le=100),
 ):
-    return crud.get_tasks(db, user_id=current_user.id, completed=completed)
+    return crud.get_tasks(
+        db,
+        user_id=current_user.id,
+        completed=completed,
+        priority=priority,
+        sort_by=sort_by,
+        order=order,
+        skip=skip,
+        limit=limit,
+    )
 
 
 @router.post(

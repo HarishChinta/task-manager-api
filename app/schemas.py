@@ -1,3 +1,4 @@
+from datetime import datetime
 from typing import Literal
 from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator
 
@@ -63,6 +64,7 @@ class TaskResponse(BaseModel):
     description: str
     completed: bool
     priority: str
+    created_at: datetime
     user_id: int  # Shows which user owns this task
 
     model_config = ConfigDict(from_attributes=True)
@@ -70,3 +72,4 @@ class TaskResponse(BaseModel):
 class TaskWithUserResponse(TaskResponse):
     # Embeds the full User object loaded via SQL JOIN
     user: UserResponse
+

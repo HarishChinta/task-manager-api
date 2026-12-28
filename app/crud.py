@@ -1,8 +1,14 @@
-from typing import Optional
+from typing import Literal, Optional
 from sqlalchemy import select
 from sqlalchemy.orm import Session, joinedload
 from app.models import Task, User
 from app.schemas import TaskCreate, TaskUpdate, UserCreate
+
+SORT_COLUMNS = {
+    "created_at": Task.created_at,
+    "priority": Task.priority,
+    "title": Task.title,
+}
 
 
 # --- USER CRUD OPERATIONS ---
@@ -40,6 +46,11 @@ def get_tasks(
     db: Session,
     user_id: Optional[int] = None,
     completed: Optional[bool] = None,
+    priority: Optional[str] = None,
+    sort_by: Literal["created_at", "priority", "title"] = "created_at",
+    order: Literal["asc", "desc"] = "desc",
+    skip: int = 0,
+    limit: int = 10,
 ) -> list[Task]:
     stmt = select(Task)
 
@@ -47,11 +58,24 @@ def get_tasks(
     if user_id is not None:
         stmt = stmt.where(Task.user_id == user_id)
 
-    # Apply WHERE completed = True/False only if the query parameter was passed
+    # Filtering
     if completed is not None:
         stmt = stmt.where(Task.completed == completed)
+    if priority is not None:
+        stmt = stmt.where(Task.priority == priority)
+
+    # Safe allowlist sorting with deterministic tie-breaker
+    sort_column = SORT_COLUMNS.get(sort_by, Task.created_at)
+    if order == "asc":
+        stmt = stmt.order_by(sort_column.asc(), Task.id.asc())
+    else:
+        stmt = stmt.order_by(sort_column.desc(), Task.id.desc())
+
+    # Database-level pagination
+    stmt = stmt.offset(skip).limit(limit)
 
     return list(db.scalars(stmt).all())
+
 
 
 def get_task(db: Session, task_id: int, user_id: int) -> Task | None:

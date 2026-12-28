@@ -11,6 +11,12 @@ from app.database import Base, get_db
 from app import models  # Ensures User & Task tables are registered on Base.metadata
 from app.security import create_access_token
 
+
+from unittest.mock import patch
+from sqlalchemy.exc import SQLAlchemyError
+from app import crud, schemas
+
+
 SQLALCHEMY_TEST_URL = "sqlite://"
 test_engine = create_engine(
     SQLALCHEMY_TEST_URL,
@@ -356,6 +362,100 @@ def test_database_foreign_key_constraint():
         with pytest.raises(IntegrityError):
             db.commit()
         db.rollback()
+    finally:
+        db.close()
+
+
+# ==========================================
+# 4. PAGINATION, FILTERING, SORTING & ROLLBACKS
+# ==========================================
+
+def test_pagination_with_25_tasks_and_limits(sample_auth):
+    _, headers = sample_auth
+    for i in range(1, 26):
+        res = client.post(
+            "/tasks",
+            json={"title": f"Task {i:02d}", "priority": "medium"},
+            headers=headers,
+        )
+        assert res.status_code == 201
+
+    # Default pagination returns first 10 items
+    page1 = client.get("/tasks", headers=headers)
+    assert page1.status_code == 200
+    assert len(page1.json()) == 10
+
+    # Offset pagination (skip=20, limit=10 -> remaining 5 items)
+    page3 = client.get("/tasks?skip=20&limit=10", headers=headers)
+    assert page3.status_code == 200
+    assert len(page3.json()) == 5
+
+    # Ensure pages do not overlap
+    page1_ids = {t["id"] for t in page1.json()}
+    page3_ids = {t["id"] for t in page3.json()}
+    assert page1_ids.isdisjoint(page3_ids)
+
+    # Maximum page size > 100 is rejected -> 422
+    assert client.get("/tasks?limit=101", headers=headers).status_code == 422
+
+    # Negative skip is rejected -> 422
+    assert client.get("/tasks?skip=-1", headers=headers).status_code == 422
+
+
+def test_filtering_sorting_and_pagination_combined(sample_auth):
+    _, headers = sample_auth
+    tasks_payload = [
+        {"title": "Charlie", "priority": "high"},
+        {"title": "Alpha", "priority": "high"},
+        {"title": "Bravo", "priority": "high"},
+        {"title": "Delta", "priority": "low"},
+    ]
+    created_ids = []
+    for item in tasks_payload:
+        res = client.post("/tasks", json=item, headers=headers)
+        assert res.status_code == 201
+        created_ids.append(res.json())
+
+    # Mark "Delta" (low) and "Charlie" (high) completed
+    client.patch(f"/tasks/{created_ids[0]['id']}/complete", headers=headers)
+    client.patch(f"/tasks/{created_ids[3]['id']}/complete", headers=headers)
+
+    # Filter by priority=high & completed=false, sort by title asc, paginate
+    res = client.get(
+        "/tasks?priority=high&completed=false&sort_by=title&order=asc&skip=0&limit=10",
+        headers=headers,
+    )
+    assert res.status_code == 200
+    titles = [t["title"] for t in res.json()]
+    assert titles == ["Alpha", "Bravo"]
+
+    # Pagination on top of filtered + sorted result (skip=1, limit=1 -> "Bravo")
+    paged = client.get(
+        "/tasks?priority=high&completed=false&sort_by=title&order=asc&skip=1&limit=1",
+        headers=headers,
+    )
+    assert paged.status_code == 200
+    assert [t["title"] for t in paged.json()] == ["Bravo"]
+
+    # Invalid sort_by or priority -> 422
+    assert client.get("/tasks?sort_by=password", headers=headers).status_code == 422
+    assert client.get("/tasks?priority=urgent", headers=headers).status_code == 422
+
+
+def test_crud_rollback_on_commit_failure(sample_auth):
+    user, _ = sample_auth
+    db = TestingSessionLocal()
+    try:
+        with patch.object(db, "commit", side_effect=SQLAlchemyError("Simulated failure")):
+            with pytest.raises(SQLAlchemyError):
+                crud.create_task(
+                    db,
+                    task=schemas.TaskCreate(title="Should Rollback", priority="high"),
+                    user_id=user["id"],
+                )
+
+        # Verify session rolled back cleanly and task was not persisted
+        assert crud.get_tasks(db, user_id=user["id"]) == []
     finally:
         db.close()
 
